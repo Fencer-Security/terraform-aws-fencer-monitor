@@ -447,12 +447,19 @@ no user. The slow query log is optional.
    ```bash
    aws rds modify-db-instance \
      --db-instance-identifier my-db \
-     --cloudwatch-logs-export-configuration '{"EnableLogTypes":["audit","error","general","slowquery"]}'
+     --cloudwatch-logs-export-configuration '{"EnableLogTypes":["audit","error"]}'
    ```
 
-   With Terraform, add
-   `enabled_cloudwatch_logs_exports = ["audit", "error", "general", "slowquery"]`
-   to the `aws_db_instance` resource. Export only the types that you want.
+   With Terraform, add `enabled_cloudwatch_logs_exports = ["audit", "error"]`
+   to the `aws_db_instance` resource. Add `general` and `slowquery` to the list
+   only when you send those logs.
+
+   For an Aurora MySQL cluster, the export is a cluster setting. Run
+   `aws rds modify-db-cluster --db-cluster-identifier <cluster>
+   --cloudwatch-logs-export-configuration '{"EnableLogTypes":["audit","error"]}'`,
+   or set `enabled_cloudwatch_logs_exports = ["audit", "error"]` on the
+   `aws_rds_cluster` resource. The log groups are
+   `/aws/rds/cluster/<cluster>/<type>`.
 
 2. Pass the log group names. For an instance each name is
    `/aws/rds/instance/<identifier>/<type>`. For an Aurora MySQL cluster it is
@@ -483,7 +490,9 @@ no user. The slow query log is optional.
      `CONNECT,QUERY`. `SERVER_AUDIT_QUERY_LOG_LIMIT` defaults to 1024
      characters, and the plugin cuts longer statements. `SERVER_AUDIT_EXCL_USERS`
      excludes users. The RDS internal user `rdsadmin` queries the database every
-     second, so exclude it. The plugin always records CONNECT activity.
+     second. Set `SERVER_AUDIT_EXCL_USERS` to `rdsadmin` so that Fencer does not
+     receive its statements. The plugin still records the connections of
+     `rdsadmin`, because it always records CONNECT activity for all users.
      An Aurora MySQL cluster turns on auditing with the cluster parameters
      `server_audit_logging` and `server_audit_events`, not with an option group.
    - The general log needs a custom parameter group with `general_log = 1`. The
@@ -500,10 +509,12 @@ instance with a `time_zone` other than UTC gets shifted audit times.
 Only new log lines reach Fencer. RDS does not upload log lines it wrote before
 you enabled the export, and a subscription filter does not send older events.
 
-A log group exists only after RDS writes the first line of that log. The audit
-log writes nothing until the option group with `MARIADB_AUDIT_PLUGIN` is
-attached to the instance. The general log and the slow query log write nothing
-until their parameter group settings are active. If `terraform apply` fails with
+A log group may not exist until the log is turned on and RDS has written to it.
+Check that each log group exists before you apply, because the subscription
+filter fails on a log group that does not exist. The audit log writes nothing
+until the option group with `MARIADB_AUDIT_PLUGIN` is attached to the instance.
+The general log and the slow query log write nothing until their parameter
+group settings are active. If `terraform apply` fails with
 `ResourceNotFoundException` on a subscription filter, check these settings
 first. Waiting helps only after they are in place.
 
