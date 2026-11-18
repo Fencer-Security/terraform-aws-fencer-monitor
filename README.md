@@ -440,8 +440,9 @@ The recommended setup is the audit log and the error log. The general log
 repeats every statement that the audit log records, and its statement rows name
 no user. The slow query log is optional.
 
-1. Enable the log exports on the instance. The error log is on by default. In
-   the RDS console, choose Modify → Log exports. With the AWS CLI:
+1. Enable the log exports on the instance. MySQL writes the error log by default,
+   but you still have to enable its export to CloudWatch Logs. In the RDS
+   console, choose Modify → Log exports. With the AWS CLI:
 
    ```bash
    aws rds modify-db-instance \
@@ -477,12 +478,14 @@ no user. The slow query log is optional.
    and one Fencer data source for each database instance.
 
 3. Set up the audit, general and slow query logs. None of them writes a line without it.
-   - The audit log needs an option group with the option `MARIADB_AUDIT_PLUGIN`
-     (RDS for MySQL 5.7, 8.0 and 8.4). `SERVER_AUDIT_EVENTS` defaults to
+   - The audit log of an RDS for MySQL instance needs an option group with the
+     option `MARIADB_AUDIT_PLUGIN` (MySQL 5.7, 8.0 and 8.4). `SERVER_AUDIT_EVENTS` defaults to
      `CONNECT,QUERY`. `SERVER_AUDIT_QUERY_LOG_LIMIT` defaults to 1024
      characters, and the plugin cuts longer statements. `SERVER_AUDIT_EXCL_USERS`
      excludes users. The RDS internal user `rdsadmin` queries the database every
      second, so exclude it. The plugin always records CONNECT activity.
+     An Aurora MySQL cluster turns on auditing with the cluster parameters
+     `server_audit_logging` and `server_audit_events`, not with an option group.
    - The general log needs a custom parameter group with `general_log = 1`. The
      slow query log needs `slow_query_log = 1`, and `long_query_time` sets the
      threshold (default 10 seconds). Both need `log_output = FILE`.
@@ -497,9 +500,12 @@ instance with a `time_zone` other than UTC gets shifted audit times.
 Only new log lines reach Fencer. RDS does not upload log lines it wrote before
 you enabled the export, and a subscription filter does not send older events.
 
-A log group exists only after the export is active and the instance has written
-its first line. If `terraform apply` fails with `ResourceNotFoundException` on a
-subscription filter, wait a few minutes and run it again.
+A log group exists only after RDS writes the first line of that log. The audit
+log writes nothing until the option group with `MARIADB_AUDIT_PLUGIN` is
+attached to the instance. The general log and the slow query log write nothing
+until their parameter group settings are active. If `terraform apply` fails with
+`ResourceNotFoundException` on a subscription filter, check these settings
+first. Waiting helps only after they are in place.
 
 A log group supports at most 5 subscription filters (AWS quota, not
 adjustable). If a log group already feeds other destinations, check

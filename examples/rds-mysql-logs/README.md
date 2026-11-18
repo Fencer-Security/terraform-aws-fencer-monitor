@@ -22,12 +22,13 @@ access token.
 
 The recommended setup is the audit log and the error log. The general log
 repeats every statement that the audit log records, and its statement rows name
-no user. The slow query log is optional. This example subscribes all four log
-types. Remove the types that you do not export from `local.log_types` in
-`main.tf`.
+no user. The slow query log is optional. This example subscribes the audit log and
+the error log. To add the general log or the slow query log, add `"general"` or
+`"slowquery"` to `local.log_types` in `main.tf`.
 
 Enable the log exports on the instance: RDS console → your instance → Modify →
-Log exports. The error log is on by default. Or:
+Log exports. MySQL writes the error log by default, but you still have to enable its export to
+CloudWatch Logs. Or:
 
 ```sh
 aws rds modify-db-instance \
@@ -44,12 +45,14 @@ you enabled the export, and a subscription filter does not send older events.
 
 Two log types need more settings before the instance writes any line:
 
-- The audit log needs an option group with the option `MARIADB_AUDIT_PLUGIN`
-  (RDS for MySQL 5.7, 8.0 and 8.4). `SERVER_AUDIT_EVENTS` defaults to
+- The audit log of an RDS for MySQL instance needs an option group with the
+  option `MARIADB_AUDIT_PLUGIN` (MySQL 5.7, 8.0 and 8.4). `SERVER_AUDIT_EVENTS` defaults to
   `CONNECT,QUERY`. `SERVER_AUDIT_QUERY_LOG_LIMIT` defaults to 1024 characters,
   and the plugin cuts longer statements. `SERVER_AUDIT_EXCL_USERS` excludes
   users. The RDS internal user `rdsadmin` queries the database every second, so
-  exclude it. The plugin always records CONNECT activity.
+  exclude it. The plugin always records CONNECT activity. An Aurora MySQL cluster
+  turns on auditing with the cluster parameters `server_audit_logging` and
+  `server_audit_events`, not with an option group.
 - The general log needs a custom parameter group with `general_log = 1`. The
   slow query log needs `slow_query_log = 1`, and `long_query_time` sets the
   threshold (default 10 seconds). Both need `log_output = FILE`.
@@ -85,12 +88,15 @@ terraform plan    # only new fencer-rds-mysql* resources plus one subscription f
 terraform apply
 ```
 
-The plan fails with the message "Enable the log exports on the instance first"
-when a log export is off.
+The plan fails and names the log type when the instance does not export it.
+Enable the export of that type, or remove the type from `local.log_types`.
 
-A log group exists only after the export is active and the instance has written
-its first line. If `terraform apply` fails with `ResourceNotFoundException` on a
-subscription filter, wait a few minutes and run it again.
+A log group exists only after RDS writes the first line of that log. The audit
+log writes nothing until the option group with `MARIADB_AUDIT_PLUGIN` is
+attached to the instance. The general log and the slow query log write nothing
+until their parameter group settings are active. If `terraform apply` fails with
+`ResourceNotFoundException` on a subscription filter, check these settings
+first. Waiting helps only after they are in place.
 
 ## Verify
 

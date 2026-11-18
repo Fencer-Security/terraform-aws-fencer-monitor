@@ -7,7 +7,8 @@
 # For an Aurora MySQL cluster, pass /aws/rds/cluster/<cluster>/<type> to the
 # module instead.
 #
-# Remove the log types that you do not export from local.log_types.
+# The default log types are the recommended ones. To add the general log or the
+# slow query log, add "general" or "slowquery" to local.log_types.
 
 terraform {
   required_version = ">= 1.5"
@@ -40,7 +41,9 @@ variable "db_instance_identifier" {
 }
 
 locals {
-  log_types = ["audit", "error", "general", "slowquery"]
+  # "general" needs general_log = 1 and "slowquery" needs slow_query_log = 1,
+  # both with log_output = FILE, in the parameter group.
+  log_types = ["audit", "error"] # , "general", "slowquery"
 }
 
 # Fails at plan time if the instance does not exist or does not export every log
@@ -51,8 +54,8 @@ data "aws_db_instance" "this" {
 
   lifecycle {
     postcondition {
-      condition     = alltrue([for t in local.log_types : contains(self.enabled_cloudwatch_logs_exports, t)])
-      error_message = "Enable the log exports on the instance first (Modify → Log exports), for every log type in local.log_types."
+      condition     = length(setsubtract(local.log_types, self.enabled_cloudwatch_logs_exports)) == 0
+      error_message = "The instance does not export these log types to CloudWatch Logs: ${join(", ", setsubtract(local.log_types, self.enabled_cloudwatch_logs_exports))}. Enable the export of each type on the instance (Modify → Log exports), or remove the type from local.log_types."
     }
   }
 }
