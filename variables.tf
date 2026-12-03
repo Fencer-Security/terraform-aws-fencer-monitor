@@ -68,6 +68,13 @@ variable "error_log_retention_days" {
   }
 }
 
+variable "server_side_encryption" {
+  type        = bool
+  description = "Encrypt the Firehose stream at rest with an AWS owned key."
+  default     = false
+  nullable    = false
+}
+
 variable "tags" {
   type        = map(string)
   description = "Tags to apply to all taggable resources."
