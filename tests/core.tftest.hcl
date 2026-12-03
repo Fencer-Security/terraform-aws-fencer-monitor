@@ -123,6 +123,29 @@ run "core_pipeline" {
     condition     = aws_kinesis_firehose_delivery_stream.fencer.http_endpoint_configuration[0].cloudwatch_logging_options[0].log_stream_name == "DestinationDelivery"
     error_message = "Firehose error log stream must be DestinationDelivery (validated design)."
   }
+
+  assert {
+    condition     = aws_kinesis_firehose_delivery_stream.fencer.server_side_encryption[0].enabled == false && aws_kinesis_firehose_delivery_stream.fencer.server_side_encryption[0].key_type == "AWS_OWNED_CMK"
+    error_message = "Server-side encryption must be off by default, with the values AWS reads back for an unencrypted stream."
+  }
+}
+
+run "server_side_encryption_enabled" {
+  command = plan
+
+  variables {
+    server_side_encryption = true
+  }
+
+  assert {
+    condition     = aws_kinesis_firehose_delivery_stream.fencer.server_side_encryption[0].enabled
+    error_message = "server_side_encryption = true must enable encryption on the stream."
+  }
+
+  assert {
+    condition     = aws_kinesis_firehose_delivery_stream.fencer.server_side_encryption[0].key_type == "AWS_OWNED_CMK"
+    error_message = "Server-side encryption must use an AWS owned key."
+  }
 }
 
 # The bucket ARN is unknown at plan time, so the policy needs a mock apply.

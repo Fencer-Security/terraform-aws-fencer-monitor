@@ -110,6 +110,11 @@ resource "aws_kinesis_firehose_delivery_stream" "fencer" {
   destination = "http_endpoint"
   tags        = local.stream_tags
 
+  server_side_encryption {
+    enabled  = var.server_side_encryption
+    key_type = "AWS_OWNED_CMK"
+  }
+
   http_endpoint_configuration {
     url                = var.fencer_endpoint_url
     name               = "Fencer SIEM Log Ingestion"

@@ -636,6 +636,7 @@ const monitor = new fencermonitor.Module("fencer-monitor", {
 | `subscription_filter_pattern` | `string` | `""` | Filter pattern. Empty sends all events. |
 | `backup_expiration_days` | `number` | `30` | Expiry for failed-delivery objects. |
 | `error_log_retention_days` | `number` | `7` | Retention of the error log group. |
+| `server_side_encryption` | `bool` | `false` | Encrypt the Firehose stream at rest with an AWS owned key. A change updates the stream in place. |
 | `tags` | `map(string)` | `{}` | Tags for all taggable resources. |
 
 ### Outputs
