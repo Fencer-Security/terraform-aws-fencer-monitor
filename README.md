@@ -428,6 +428,102 @@ adjustable). If the log group already feeds other destinations, check
 
 See [`examples/rds-postgresql-logs`](./examples/rds-postgresql-logs).
 
+### Connect RDS MySQL logs
+
+Deploy the module in the same AWS account and region as the database. An RDS
+for MySQL instance publishes each log type (`audit`, `error`, `general`,
+`slowquery`) to its own CloudWatch Logs log group. The module subscribes those
+log groups to the stream, as for CloudTrail. Subscription filters cannot cross
+accounts.
+
+The recommended setup is the audit log and the error log. The general log
+repeats every statement that the audit log records, and its statement rows name
+no user. The slow query log is optional.
+
+1. Enable the log exports on the instance. MySQL writes the error log by default,
+   but you still have to enable its export to CloudWatch Logs. In the RDS
+   console, choose Modify → Log exports. With the AWS CLI:
+
+   ```bash
+   aws rds modify-db-instance \
+     --db-instance-identifier my-db \
+     --cloudwatch-logs-export-configuration '{"EnableLogTypes":["audit","error"]}'
+   ```
+
+   With Terraform, add `enabled_cloudwatch_logs_exports = ["audit", "error"]`
+   to the `aws_db_instance` resource. Add `general` and `slowquery` to the list
+   only when you send those logs.
+
+   For an Aurora MySQL cluster, the export is a cluster setting. Run
+   `aws rds modify-db-cluster --db-cluster-identifier <cluster>
+   --cloudwatch-logs-export-configuration '{"EnableLogTypes":["audit","error"]}'`,
+   or set `enabled_cloudwatch_logs_exports = ["audit", "error"]` on the
+   `aws_rds_cluster` resource. The log groups are
+   `/aws/rds/cluster/<cluster>/<type>`.
+
+2. Pass the log group names. For an instance each name is
+   `/aws/rds/instance/<identifier>/<type>`. For an Aurora MySQL cluster it is
+   `/aws/rds/cluster/<cluster>/<type>`:
+
+   ```hcl
+   module "fencer_rds_mysql_logs" {
+     source  = "Fencer-Security/fencer-monitor/aws"
+     version = "~> 1.4"
+
+     fencer_endpoint_url = "https://ingest.fencer.dev/v1/firehose/replace-me"
+     fencer_access_key   = var.fencer_rds_mysql_logs_access_key
+     name_prefix         = "fencer-rds-mysql"
+
+     cloudwatch_log_groups = {
+       audit = "/aws/rds/instance/my-db/audit"
+       error = "/aws/rds/instance/my-db/error"
+     }
+   }
+   ```
+
+   The data source has the type AWS RDS MySQL Logs. Use one module instance
+   and one Fencer data source for each database instance.
+
+3. Set up the audit, general and slow query logs. None of them writes a line without it.
+   - The audit log of an RDS for MySQL instance needs an option group with the
+     option `MARIADB_AUDIT_PLUGIN` (MySQL 5.7, 8.0 and 8.4). `SERVER_AUDIT_EVENTS` defaults to
+     `CONNECT,QUERY`. `SERVER_AUDIT_QUERY_LOG_LIMIT` defaults to 1024
+     characters, and the plugin cuts longer statements. `SERVER_AUDIT_EXCL_USERS`
+     excludes users. The RDS internal user `rdsadmin` queries the database every
+     second. Set `SERVER_AUDIT_EXCL_USERS` to `rdsadmin` so that Fencer does not
+     receive its statements. The plugin still records the connections of
+     `rdsadmin`, because it always records CONNECT activity for all users.
+     An Aurora MySQL cluster turns on auditing with the cluster parameters
+     `server_audit_logging` and `server_audit_events`, not with an option group.
+   - The general log needs a custom parameter group with `general_log = 1`. The
+     slow query log needs `slow_query_log = 1`, and `long_query_time` sets the
+     threshold (default 10 seconds). Both need `log_output = FILE`.
+
+The statement text in the audit, general and slow query logs can hold secrets,
+for example a password in `CREATE USER ... IDENTIFIED BY`. Check what your
+statements hold before you enable these logs.
+
+The audit log timestamp has no time zone, and Fencer reads it as UTC. An
+instance with a `time_zone` other than UTC gets shifted audit times.
+
+Only new log lines reach Fencer. RDS does not upload log lines it wrote before
+you enabled the export, and a subscription filter does not send older events.
+
+A log group may not exist until the log is turned on and RDS has written to it.
+Check that each log group exists before you apply, because the subscription
+filter fails on a log group that does not exist. The audit log writes nothing
+until the option group with `MARIADB_AUDIT_PLUGIN` is attached to the instance.
+The general log and the slow query log write nothing until their parameter
+group settings are active. If `terraform apply` fails with
+`ResourceNotFoundException` on a subscription filter, check these settings
+first. Waiting helps only after they are in place.
+
+A log group supports at most 5 subscription filters (AWS quota, not
+adjustable). If a log group already feeds other destinations, check
+`aws logs describe-subscription-filters` before you apply.
+
+See [`examples/rds-mysql-logs`](./examples/rds-mysql-logs).
+
 ### Connect Route 53 Resolver query logs
 
 Deploy the module in the same AWS account and region as the VPCs. A Resolver
@@ -566,6 +662,7 @@ The AWS delivery mechanism decides the setup:
 | CloudTrail | This module. Pass the trail's log group. |
 | VPC flow logs | This module. Pass the VPCs. |
 | RDS PostgreSQL logs | This module. Pass the instance's log group. |
+| RDS MySQL logs | This module. Pass the instance's log groups. |
 | ALB access logs, ALB connection logs | This module. Pass the log type and the load balancers. One instance per log type. |
 | ALB health check logs | Not supported. Fencer has no data source type for them. |
 | NLB access logs | This module. Pass the load balancer ARNs. |
@@ -588,6 +685,7 @@ apply, verify, clean up):
 | [`examples/nlb-access-logs`](./examples/nlb-access-logs) | NLB access logs through a CloudWatch log delivery to the stream. |
 | [`examples/s3-access-logs`](./examples/s3-access-logs) | S3 server access logs through a CloudWatch log delivery to the stream. |
 | [`examples/rds-postgresql-logs`](./examples/rds-postgresql-logs) | RDS PostgreSQL logs that an instance publishes to CloudWatch Logs. |
+| [`examples/rds-mysql-logs`](./examples/rds-mysql-logs) | RDS MySQL logs that an instance publishes to CloudWatch Logs. |
 | [`examples/route53-resolver-logs`](./examples/route53-resolver-logs) | Route 53 Resolver query logs of VPCs that deliver straight to the stream. |
 | [`examples/route53-resolver-logs-profile`](./examples/route53-resolver-logs-profile) | Route 53 Resolver query logs of a Route 53 Profile that deliver straight to the stream. |
 
