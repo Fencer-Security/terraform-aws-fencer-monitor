@@ -17,7 +17,7 @@ One module instance per Fencer data source. CloudTrail example:
 ```hcl
 module "fencer_monitor" {
   source  = "Fencer-Security/fencer-monitor/aws"
-  version = "~> 1.3"
+  version = "~> 1.8"
 
   # Copy both values from the AWS Monitor page in the Fencer app.
   fencer_endpoint_url = var.fencer_endpoint_url # from the Fencer app, ends in /firehose
@@ -139,7 +139,7 @@ group. Pass the VPCs as a map of a key of your choice to the VPC ID:
 ```hcl
 module "fencer_monitor" {
   source  = "Fencer-Security/fencer-monitor/aws"
-  version = "~> 1.3"
+  version = "~> 1.8"
 
   fencer_endpoint_url = var.fencer_endpoint_url # from the Fencer app, ends in /firehose
   fencer_access_key   = var.fencer_access_key
@@ -213,7 +213,7 @@ account or region:
 ```hcl
 module "fencer_alb_access_logs" {
   source  = "Fencer-Security/fencer-monitor/aws"
-  version = "~> 1.3"
+  version = "~> 1.8"
 
   fencer_endpoint_url = var.fencer_endpoint_url # from the Fencer app, ends in /firehose
   fencer_access_key   = var.fencer_alb_access_logs_access_key
@@ -273,7 +273,7 @@ instance key, so a load balancer created in the same apply works:
 ```hcl
 module "fencer_nlb_access_logs" {
   source  = "Fencer-Security/fencer-monitor/aws"
-  version = "~> 1.4"
+  version = "~> 1.8"
 
   fencer_endpoint_url = var.fencer_endpoint_url # from the Fencer app, ends in /firehose
   fencer_access_key   = var.fencer_nlb_access_logs_access_key
@@ -320,7 +320,7 @@ created in the same apply works:
 ```hcl
 module "fencer_s3_access_logs" {
   source  = "Fencer-Security/fencer-monitor/aws"
-  version = "~> 1.5"
+  version = "~> 1.8"
 
   fencer_endpoint_url = var.fencer_endpoint_url # from the Fencer app, ends in /firehose
   fencer_access_key   = var.fencer_s3_access_logs_access_key
@@ -389,7 +389,7 @@ Subscription filters cannot cross accounts.
    ```hcl
    module "fencer_rds_postgres_logs" {
      source  = "Fencer-Security/fencer-monitor/aws"
-     version = "~> 1.4"
+     version = "~> 1.8"
 
      fencer_endpoint_url = "https://ingest.fencer.dev/v1/firehose/replace-me"
      fencer_access_key   = var.fencer_rds_postgres_logs_access_key
@@ -468,7 +468,7 @@ no user. The slow query log is optional.
    ```hcl
    module "fencer_rds_mysql_logs" {
      source  = "Fencer-Security/fencer-monitor/aws"
-     version = "~> 1.4"
+     version = "~> 1.8"
 
      fencer_endpoint_url = "https://ingest.fencer.dev/v1/firehose/replace-me"
      fencer_access_key   = var.fencer_rds_mysql_logs_access_key
@@ -534,7 +534,7 @@ choice to the VPC ID:
 ```hcl
 module "fencer_route53_resolver_logs" {
   source  = "Fencer-Security/fencer-monitor/aws"
-  version = "~> 1.6"
+  version = "~> 1.8"
 
   fencer_endpoint_url = var.fencer_endpoint_url # from the Fencer app, ends in /firehose
   fencer_access_key   = var.fencer_route53_resolver_logs_access_key
@@ -700,7 +700,7 @@ empty. Events appear in Fencer (Hunts).
 Pulumi consumes this module directly — no rewrite:
 
 ```bash
-pulumi package add terraform-module Fencer-Security/fencer-monitor/aws 1.3.0 fencermonitor
+pulumi package add terraform-module Fencer-Security/fencer-monitor/aws 1.8.0 fencermonitor
 ```
 
 ```ts
