@@ -81,3 +81,31 @@ run "accepts_an_rds_log_group_name" {
     error_message = "The filter name must use name_prefix."
   }
 }
+
+run "accepts_rds_mysql_log_group_names" {
+  command = plan
+
+  variables {
+    cloudwatch_log_groups = {
+      audit     = "/aws/rds/instance/my-db/audit"
+      error     = "/aws/rds/instance/my-db/error"
+      general   = "/aws/rds/instance/my-db/general"
+      slowquery = "/aws/rds/instance/my-db/slowquery"
+    }
+  }
+
+  assert {
+    condition     = length(aws_cloudwatch_log_subscription_filter.fencer) == 4
+    error_message = "One subscription filter per log group."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_log_subscription_filter.fencer["audit"].log_group_name == "/aws/rds/instance/my-db/audit"
+    error_message = "The audit log group name must pass through unchanged."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_log_subscription_filter.fencer["slowquery"].log_group_name == "/aws/rds/instance/my-db/slowquery"
+    error_message = "The slow query log group name must pass through unchanged."
+  }
+}
