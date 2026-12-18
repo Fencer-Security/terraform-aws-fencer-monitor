@@ -37,6 +37,7 @@ jobs:
         env:
           PINACT_VERSION: "3.10.1"
           PINACT_SHA256: "c5234ff3a636cda47719c73ca33a0183a5f441581455eda8a0726e5030942b69"
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           curl -fsSL -o /tmp/pinact.tar.gz \
               "https://github.com/suzuki-shunsuke/pinact/releases/download/v${PINACT_VERSION}/pinact_linux_amd64.tar.gz"
