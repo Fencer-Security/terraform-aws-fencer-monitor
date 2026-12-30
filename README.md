@@ -1,14 +1,16 @@
 ## terraform-aws-fencer-monitor
 
-Terraform module that sets up AWS log streaming to [Fencer](https://www.fencer.dev).
-It creates an Amazon Data Firehose delivery stream that sends log events to
-Fencer's HTTP endpoint, plus the IAM roles, error logging, and failed-delivery
-backup around it. Optionally it subscribes CloudWatch Logs log groups to the
-stream, or publishes VPC flow logs to it.
+Terraform module that streams AWS logs to [Fencer](https://www.fencer.dev).
 
-This is the Infrastructure-as-Code equivalent of the manual console steps on
-the AWS Monitor page in the Fencer app — apply it instead of clicking through
-them. You configure the data source itself (type, parsing) in the Fencer app.
+The module creates an Amazon Data Firehose delivery stream that sends log
+events to Fencer's HTTP endpoint. It also creates the IAM roles, the error log
+group, and the failed-delivery backup bucket for the stream. It can connect
+these sources to the stream: CloudWatch Logs log groups, VPC flow logs, ALB and
+NLB logs, S3 server access logs, and Route 53 Resolver query logs.
+
+The module replaces the manual console steps on the AWS Monitor page in the
+Fencer app. Apply it instead of clicking through them. You configure the data
+source itself (type, parsing) in the Fencer app.
 
 ### Usage
 
@@ -31,9 +33,9 @@ module "fencer_monitor" {
 ```
 
 Pass `fencer_access_key` from a secrets manager or
-`TF_VAR_fencer_access_key`. Do not commit it.
-Terraform stores the key in plaintext in the state file — protect your state
-(encrypted backend, restricted access).
+`TF_VAR_fencer_access_key`. Do not commit it. Terraform stores the key in
+plaintext in the state file. Protect your state (encrypted backend, restricted
+access).
 
 Your CloudTrail trail must deliver to a CloudWatch Logs log group. See
 [Connect an existing CloudTrail trail](#connect-an-existing-cloudtrail-trail)
@@ -42,10 +44,10 @@ for the three common starting points.
 ### Connect an existing CloudTrail trail
 
 Deploy the module in the same AWS account and region as the trail's CloudWatch
-Logs log group — subscription filters cannot cross accounts. For an
-organization trail, that is the management account; one module instance there
-covers all member accounts, because the organization trail collects every
-account's events into one log group. Member accounts need no setup.
+Logs log group. Subscription filters cannot cross accounts. For an organization
+trail, that is the management account. The organization trail collects the
+events of every account into one log group. So one module instance in the
+management account covers all member accounts. Member accounts need no setup.
 
 Then pick the case that matches your trail:
 
@@ -151,24 +153,27 @@ module "fencer_monitor" {
 ```
 
 The module creates one flow log per VPC. Use one module instance per Fencer
-data source. Do not send CloudTrail and flow logs through the same instance;
-the module refuses VPCs and log groups together. Each module instance
-in an AWS account must have a different `name_prefix` (the input is required): the IAM role, the
-stream and the log group take their names from it. On one log group the collision is silent:
-`PutSubscriptionFilter` creates or updates a filter by name, so a second instance with the same
-`name_prefix` takes over the filter of the first, and the first stream stops receiving events.
+data source. Do not send CloudTrail and flow logs through the same instance.
+The module refuses VPCs and log groups together.
+
+Each module instance in an AWS account must have a different `name_prefix`.
+The input is required. The IAM role, the stream, and the log group take their
+names from it. On one log group, a name collision is silent.
+`PutSubscriptionFilter` creates or updates a filter by name. So a second
+instance with the same `name_prefix` takes over the filter of the first
+instance. The first stream then stops receiving events.
 
 The default `vpc_flow_log_format` is the AWS version 10 field set (42 fields).
 Fencer accepts the full field set of one flow log version in AWS table order.
 To publish another version, set `vpc_flow_log_format` to the full field set of
-that version; [`examples/vpc-flow-logs/formats.tf`](./examples/vpc-flow-logs/formats.tf)
+that version. [`examples/vpc-flow-logs/formats.tf`](./examples/vpc-flow-logs/formats.tf)
 holds the string for every version. A subset or another order lands in Fencer
 as error rows.
 
 Version 11 adds tag fields (`instance-tag`, `interface-tag`, `asg-tag` and
-their `-2` variants). AWS fills them only from tag field specifications set at
-flow log creation, so set `vpc_flow_log_tag_field_specifications` together
-with the version 11 format:
+their `-2` variants). AWS fills them only from tag field specifications that
+you set when you create the flow log. So set
+`vpc_flow_log_tag_field_specifications` together with the version 11 format:
 
 ```hcl
   vpc_flow_log_tag_field_specifications = [
@@ -186,10 +191,9 @@ trail.
 The first flow log with tag fields in an AWS account makes AWS create the
 service-linked role `AWSServiceRoleForVPCFlowLogs`. That first `terraform apply`
 can fail with `IncorrectState: FlowLogs Service Linked Role is not yet
-available`. Run `terraform apply` again; the role exists from then on. The
-module does not manage the role: it belongs to the account, not to one
-instance, and AWS refuses to delete it while any flow log with tag fields
-exists.
+available`. Run `terraform apply` again. The role exists from then on. The
+module does not manage the role. The role belongs to the account, not to one
+instance. AWS refuses to delete it while any flow log with tag fields exists.
 
 The principal that runs Terraform needs these IAM permissions:
 `logs:CreateLogDelivery`, `logs:DeleteLogDelivery`,
@@ -202,13 +206,13 @@ See [`examples/vpc-flow-logs`](./examples/vpc-flow-logs).
 ### Connect ALB access logs or connection logs
 
 Deploy the module in the same AWS account and region as the load balancers.
-An Application Load Balancer delivers its access logs and connection logs
-through a CloudWatch log delivery (vended logs), straight to the Firehose
-stream, as JSON. Pass the log type and the load balancers as a map of a key of
-your choice to the load balancer ARN. The key names the delivery source
-(`<name_prefix>-<key>`) and is its Terraform instance key, so a load balancer
-created in the same apply works. The plan refuses a load balancer from another
-account or region:
+An Application Load Balancer delivers its access logs and connection logs as
+JSON. It uses a CloudWatch log delivery (vended logs) that writes straight to
+the Firehose stream. Pass the log type and the load balancers as a map of a
+key of your choice to the load balancer ARN. The key names the delivery source
+(`<name_prefix>-<key>`) and is its Terraform instance key. So a load balancer
+that you create in the same apply works. The plan refuses a load balancer from
+another account or region:
 
 ```hcl
 module "fencer_alb_access_logs" {
@@ -236,14 +240,19 @@ The delivery writes only to a stream with the tag `LogDeliveryEnabled = true`.
 The module adds that tag to the stream when `alb_load_balancers` is set,
 so Terraform never removes it.
 
-The principal that runs Terraform needs the CloudWatch Logs delivery
-permissions (`logs:PutDeliverySource`, `logs:PutDeliveryDestination`,
-`logs:CreateDelivery`, their `Get`, `Describe`, `Delete` and
-`logs:UpdateDeliveryConfiguration` counterparts), `firehose:TagDeliveryStream`,
-`iam:CreateServiceLinkedRole` for the first log delivery to Firehose in the
-account, and `elasticloadbalancing:AllowVendedLogDeliveryForResource` on the
-load balancers. `PutDeliverySource` checks that last action on the load
-balancer ARN and fails with an access error without it. The module needs
+The principal that runs Terraform needs these permissions:
+
+- The CloudWatch Logs delivery permissions: `logs:PutDeliverySource`,
+  `logs:PutDeliveryDestination`, `logs:CreateDelivery`, their `Get`,
+  `Describe`, `Delete` and `logs:UpdateDeliveryConfiguration` counterparts.
+- `firehose:TagDeliveryStream`.
+- `iam:CreateServiceLinkedRole`, for the first log delivery to Firehose in the
+  account.
+- `elasticloadbalancing:AllowVendedLogDeliveryForResource` on the load
+  balancers. `PutDeliverySource` checks this action on the load balancer ARN.
+  Without it, `PutDeliverySource` fails with an access error.
+
+ The module needs
 provider `hashicorp/aws` 6.56.0 or newer.
 
 AWS allows one vended log delivery source per load balancer and log type. A
@@ -264,11 +273,12 @@ configuration.
 ### Connect NLB access logs
 
 Deploy the module in the same AWS account and region as the load balancers.
-A Network Load Balancer delivers its access logs through a CloudWatch log
-delivery (vended logs), straight to the Firehose stream, as JSON. Pass the
-load balancers as a map of a key of your choice to the load balancer ARN. The
-key names the delivery source (`<name_prefix>-<key>`) and is its Terraform
-instance key, so a load balancer created in the same apply works:
+A Network Load Balancer delivers its access logs as JSON. It uses a
+CloudWatch log delivery (vended logs) that writes straight to the Firehose
+stream. Pass the load balancers as a map of a key of your choice to the load
+balancer ARN. The key names the delivery source (`<name_prefix>-<key>`) and is
+its Terraform instance key. So a load balancer that you create in the same
+apply works:
 
 ```hcl
 module "fencer_nlb_access_logs" {
@@ -311,11 +321,11 @@ See [`examples/nlb-access-logs`](./examples/nlb-access-logs).
 ### Connect S3 server access logs
 
 Deploy the module in the same AWS account and region as the buckets. An S3
-bucket delivers its server access logs through a CloudWatch log delivery
-(vended logs), straight to the Firehose stream, as JSON. Pass the buckets as a
-map of a key of your choice to the bucket ARN. The key names the delivery
-source (`<name_prefix>-<key>`) and is its Terraform instance key, so a bucket
-created in the same apply works:
+bucket delivers its server access logs as JSON. It uses a CloudWatch log
+delivery (vended logs) that writes straight to the Firehose stream. Pass the
+buckets as a map of a key of your choice to the bucket ARN. The key names the
+delivery source (`<name_prefix>-<key>`) and is its Terraform instance key. So a
+bucket that you create in the same apply works:
 
 ```hcl
 module "fencer_s3_access_logs" {
@@ -335,15 +345,16 @@ one delivery source plus one delivery per bucket. One module instance sends
 data to one Fencer data source, of type AWS S3 Bucket Access Logs. AWS
 supports general purpose buckets only. The only output format is JSON.
 
-AWS takes 15 to 20 minutes to apply the delivery. Delivery then begins within a few hours and includes new requests only.
+AWS takes 15 to 20 minutes to apply the delivery. Delivery then begins
+within a few hours and includes new requests only.
 
 The delivery writes only to a stream with the tag `LogDeliveryEnabled = true`.
 The module adds that tag to the stream when `s3_buckets` is set, so Terraform
 never removes it.
 
 The principal that runs Terraform needs the same permissions as for ALB logs,
-except that the resource-side permission is `s3:AllowVendedLogDeliveryForResource`
-on the buckets. The module needs provider `hashicorp/aws` 6.56.0 or newer.
+with one difference. The resource-side permission is
+`s3:AllowVendedLogDeliveryForResource` on the buckets. The module needs provider `hashicorp/aws` 6.56.0 or newer.
 
 AWS allows one vended log delivery source per bucket and log type. A bucket
 that already sends server access logs somewhere through a log delivery cannot
@@ -403,16 +414,19 @@ Subscription filters cannot cross accounts.
    data source. The data source has the type AWS RDS PostgreSQL Std Logs.
 
 3. Set the parameters that produce useful lines in the instance's parameter
-   group. `log_connections` and `log_disconnections` write the connection
-   events. `log_statement = ddl` writes schema changes. The `pgaudit` extension
-   writes statements in a structured form. It needs
-   `shared_preload_libraries = pgaudit`, a static parameter that takes effect
-   after a reboot. Set `pgaudit.log`, for example `pgaudit.log = 'ddl, role'`,
-   and run `CREATE EXTENSION pgaudit` in the database. Without both, pgAudit
-   logs nothing. `log_statement` writes statement text verbatim, passwords
-   included (`CREATE ROLE ... PASSWORD`). Current pgAudit versions redact the
-   password in `CREATE ROLE` and `ALTER ROLE`, so prefer pgAudit, and check
-   what your statements hold before you enable `log_statement`.
+   group.
+   - `log_connections` and `log_disconnections` write the connection events.
+   - `log_statement = ddl` writes schema changes.
+   - The `pgaudit` extension writes statements in a structured form. It needs
+     `shared_preload_libraries = pgaudit`, a static parameter that takes effect
+     after a reboot. Set `pgaudit.log`, for example `pgaudit.log = 'ddl, role'`,
+     and run `CREATE EXTENSION pgaudit` in the database. Without both, pgAudit
+     logs nothing.
+
+   `log_statement` writes statement text verbatim, passwords included
+   (`CREATE ROLE ... PASSWORD`). Current pgAudit versions redact the password
+   in `CREATE ROLE` and `ALTER ROLE`. So prefer pgAudit, and check what your
+   statements hold before you enable `log_statement`.
 
 Only new log lines reach Fencer. RDS does not upload log lines it wrote before
 you enabled the export, and a subscription filter does not send older events.
@@ -436,12 +450,12 @@ for MySQL instance publishes each log type (`audit`, `error`, `general`,
 log groups to the stream, as for CloudTrail. Subscription filters cannot cross
 accounts.
 
-The recommended setup is the audit log and the error log. The general log
-repeats every statement that the audit log records, and its statement rows name
-no user. The slow query log is optional.
+We recommend the audit log and the error log. The general log repeats every
+statement that the audit log records, and its statement rows name no user. The
+slow query log is optional.
 
-1. Enable the log exports on the instance. MySQL writes the error log by default,
-   but you still have to enable its export to CloudWatch Logs. In the RDS
+1. Enable the log exports on the instance. MySQL writes the error log by
+   default, but you must still enable its export to CloudWatch Logs. In the RDS
    console, choose Modify → Log exports. With the AWS CLI:
 
    ```bash
@@ -484,10 +498,11 @@ no user. The slow query log is optional.
    The data source has the type AWS RDS MySQL Logs. Use one module instance
    and one Fencer data source for each database instance.
 
-3. Set up the audit, general and slow query logs. None of them writes a line without it.
+3. Set up the audit, general and slow query logs. Without this setup, none of
+   them writes a line.
    - The audit log of an RDS for MySQL instance needs an option group with the
-     option `MARIADB_AUDIT_PLUGIN` (MySQL 5.7, 8.0 and 8.4). `SERVER_AUDIT_EVENTS` defaults to
-     `CONNECT,QUERY`. `SERVER_AUDIT_QUERY_LOG_LIMIT` defaults to 1024
+     option `MARIADB_AUDIT_PLUGIN` (MySQL 5.7, 8.0 and 8.4).
+     `SERVER_AUDIT_EVENTS` defaults to `CONNECT,QUERY`. `SERVER_AUDIT_QUERY_LOG_LIMIT` defaults to 1024
      characters, and the plugin cuts longer statements. `SERVER_AUDIT_EXCL_USERS`
      excludes users. The RDS internal user `rdsadmin` queries the database every
      second. Set `SERVER_AUDIT_EXCL_USERS` to `rdsadmin` so that Fencer does not
@@ -509,7 +524,7 @@ instance with a `time_zone` other than UTC gets shifted audit times.
 Only new log lines reach Fencer. RDS does not upload log lines it wrote before
 you enabled the export, and a subscription filter does not send older events.
 
-A log group may not exist until the log is turned on and RDS has written to it.
+A log group does not exist until the log is on and RDS has written to it.
 Check that each log group exists before you apply, because the subscription
 filter fails on a log group that does not exist. The audit log writes nothing
 until the option group with `MARIADB_AUDIT_PLUGIN` is attached to the instance.
@@ -545,15 +560,15 @@ module "fencer_route53_resolver_logs" {
 ```
 
 The module creates one query logging configuration, named `name_prefix`, with
-the stream as its destination, and one association per VPC. One module instance
+the stream as its destination. It also creates one association per VPC. One module instance
 sends data to one Fencer data source, of type AWS Route53 DNS Query Logs. The
 module refuses VPCs and any other source input together.
 
 A query logging configuration logs only the VPCs of its own region and
 delivers only to a stream in that region. Resolver logs only queries that it
-cannot answer from its cache. A VPC can have one query logging configuration per
-destination type, so a VPC that already logs to a Firehose stream cannot log to
-this stream as well. AWS allows 20 configurations and 100 VPC associations per
+cannot answer from its cache. A VPC can have one query logging configuration
+per destination type. So a VPC that already logs to a Firehose stream cannot
+log to this stream as well. AWS allows 20 configurations and 100 VPC associations per
 region.
 
 The delivery writes only to a stream with the tag `LogDeliveryEnabled = true`.
@@ -576,11 +591,11 @@ The principal that runs Terraform needs these IAM permissions:
 
 Two service-linked roles take part. The first association in an AWS account
 makes AWS create `AWSServiceRoleForRoute53Resolver`, which sets up the log
-delivery. That first `terraform apply` can fail. Run `terraform apply` again; the
-role exists from then on. The delivery itself runs through
+delivery. That first `terraform apply` can fail. Run `terraform apply` again.
+The role exists from then on. The delivery itself runs through
 `AWSServiceRoleForLogDelivery`, which writes only to a stream with the tag
-`LogDeliveryEnabled = true`. The module manages neither role: they belong to the
-account, not to one instance.
+`LogDeliveryEnabled = true`. The module manages neither role. Both roles
+belong to the account, not to one instance.
 
 The configuration takes its name from `name_prefix`. AWS rejects a name of
 digits only, so `name_prefix` must contain a letter or a hyphen.
@@ -589,8 +604,8 @@ AWS delivers the first records within a few minutes after the association is
 active.
 
 A `name_prefix` change replaces the query logging configuration and every
-association. Resolver logging stops for the gap, the same way a flow log is
-replaced.
+association. Resolver logging stops during the replacement, as it does when a
+flow log is replaced.
 
 #### Use a Route 53 Profile
 
@@ -604,9 +619,8 @@ choice to the Profile ID. The key names the association (`<name_prefix>-<key>`):
 
 Every VPC that is associated with the Profile is logged. Its records carry the
 Profile ID (`resource_id`) instead of the VPC ID (`vpc_id`). A Profile holds at
-most two query logging configurations. `route53_resolver_vpcs` and
-`route53_resolver_profiles` can be set together: both use the same
-configuration. For a Profile the principal also needs
+most two query logging configurations. You can set `route53_resolver_vpcs`
+and `route53_resolver_profiles` together. Both use the same configuration. For a Profile the principal also needs
 `route53profiles:AssociateResourceToProfile`,
 `route53profiles:DisassociateResourceFromProfile`, and
 `route53profiles:GetProfileResourceAssociation`.
@@ -617,13 +631,13 @@ See [`examples/route53-resolver-logs`](./examples/route53-resolver-logs) and
 ### Breaking changes in 1.3
 
 `cloudwatch_log_group_names` and `vpc_flow_log_vpc_ids` are gone. Pass
-`cloudwatch_log_groups` and `vpc_flow_logs`, maps of a key of your choice to
-the log group name or the VPC ID. The key is the Terraform instance key. In
-1.2 the instance key was the value itself, so keep the value as the key to
-upgrade without a replacement, for example
+`cloudwatch_log_groups` and `vpc_flow_logs` instead. Each is a map of a key of
+your choice to the log group name or the VPC ID. The key is the Terraform
+instance key. In 1.2 the instance key was the value itself. To upgrade without
+a replacement, keep the value as the key, for example
 `cloudwatch_log_groups = { "aws-cloudtrail-logs-example" = "aws-cloudtrail-logs-example" }`.
 A new key such as `cloudtrail` destroys and recreates the subscription filter
-or the flow log, and events in that gap never reach Fencer. `flow_log_ids` is
+or the flow log. Events in that gap never reach Fencer. `flow_log_ids` is
 keyed by the map key.
 
 ### What gets created
@@ -631,14 +645,14 @@ keyed by the map key.
 - An Amazon Data Firehose delivery stream with an HTTP endpoint destination:
   Fencer's URL, your Fencer access token, GZIP content encoding, 1 MiB / 60 s
   buffering.
-- An S3 bucket that stores failed deliveries only. Public access blocked, versioning on, HTTP denied.
-  Objects expire after 30 days.
+- An S3 bucket that stores failed deliveries only. Public access is blocked,
+  versioning is on, and HTTP is denied. Objects expire after 30 days.
 - A CloudWatch Logs log group `/aws/kinesisfirehose/<name_prefix>` for
   Firehose error logs (7-day retention).
-- An IAM role Firehose assumes to write to the bucket and the log group.
-- When `cloudwatch_log_groups` is set: an IAM role CloudWatch Logs
-  assumes, and one subscription filter per log group (empty filter pattern =
-  all events).
+- An IAM role that Firehose assumes to write to the bucket and the log group.
+- When `cloudwatch_log_groups` is set: an IAM role that CloudWatch Logs
+  assumes, and one subscription filter per log group. The empty default filter
+  pattern sends all events.
 - When `vpc_flow_logs` is set: one VPC flow log per VPC. Each flow log
   delivers to the Firehose stream.
 - When `alb_load_balancers` is set: one CloudWatch log delivery
@@ -653,7 +667,7 @@ keyed by the map key.
   association per VPC, one association per Profile, and the
   `LogDeliveryEnabled = true` tag on the stream.
 
-### Other data source types
+### Supported data source types
 
 The AWS delivery mechanism decides the setup:
 
@@ -677,7 +691,7 @@ apply, verify, clean up):
 | Example | Scenario |
 |---|---|
 | [`examples/cloudtrail`](./examples/cloudtrail) | Existing trail that already delivers to CloudWatch Logs. |
-| [`examples/cloudtrail-new-trail`](./examples/cloudtrail-new-trail) | No trail yet — creates the trail, its S3 bucket, the log group, and the stream. |
+| [`examples/cloudtrail-new-trail`](./examples/cloudtrail-new-trail) | No trail yet. Creates the trail, its S3 bucket, the log group, and the stream. |
 | [`examples/vpc-flow-logs`](./examples/vpc-flow-logs) | VPC flow logs that deliver straight to the stream. |
 | [`examples/alb-access-logs`](./examples/alb-access-logs) | ALB access logs through a CloudWatch log delivery to the stream. |
 | [`examples/alb-connection-logs`](./examples/alb-connection-logs) | ALB connection logs through a CloudWatch log delivery to the stream. |
@@ -691,13 +705,16 @@ apply, verify, clean up):
 
 ### Verify
 
-After `terraform apply`, the Firehose monitoring tab shows successful HTTP
-endpoint deliveries (2xx) within ~5 minutes, and the backup bucket stays
-empty. Events appear in Fencer (Hunts).
+After `terraform apply`, check these three signs:
+
+1. The Firehose monitoring tab shows successful HTTP endpoint deliveries (2xx)
+   within about 5 minutes.
+2. The backup bucket stays empty.
+3. Events appear in Fencer (Hunts).
 
 ### Use from Pulumi
 
-Pulumi consumes this module directly — no rewrite:
+Pulumi uses this module directly. You do not need to rewrite it:
 
 ```bash
 pulumi package add terraform-module Fencer-Security/fencer-monitor/aws 1.8.0 fencermonitor
@@ -709,6 +726,7 @@ import * as fencermonitor from "@pulumi/fencermonitor";
 const monitor = new fencermonitor.Module("fencer-monitor", {
   fencer_endpoint_url: config.require("fencerEndpointUrl"), // from the Fencer app, ends in /firehose
   fencer_access_key: config.requireSecret("fencerAccessKey"),
+  name_prefix: "fencer-cloudtrail",
   cloudwatch_log_groups: { cloudtrail: "aws-cloudtrail-logs-example" },
 });
 ```
@@ -717,8 +735,8 @@ const monitor = new fencermonitor.Module("fencer-monitor", {
 
 | Name | Type | Default | Description |
 |---|---|---|---|
-| `fencer_endpoint_url` | `string` | — | Fencer Firehose HTTP endpoint URL, copied from the Fencer app. It ends in `/firehose` and is the same for every data source: the access token identifies the data source. |
-| `fencer_access_key` | `string` | — | Fencer access token (from the Fencer app). Sensitive. |
+| `fencer_endpoint_url` | `string` | required | Fencer Firehose HTTP endpoint URL, copied from the Fencer app. It ends in `/firehose` and is the same for every data source: the access token identifies the data source. |
+| `fencer_access_key` | `string` | required | Fencer access token (from the Fencer app). Sensitive. |
 | `cloudwatch_log_groups` | `map(string)` | `{}` | Log groups to subscribe to the stream: a key of your choice to the log group name. Unique, non-empty names. |
 | `name_prefix` | `string` | required | Prefix for all resource names. `^[a-z0-9][a-z0-9-]*$`, max 29 chars. Each module instance in an AWS account needs a different one. |
 | `vpc_flow_logs` | `map(string)` | `{}` | VPCs to publish flow logs from: a key of your choice to the VPC ID. One flow log per VPC. Unique, non-empty IDs. |
@@ -760,4 +778,4 @@ const monitor = new fencermonitor.Module("fencer-monitor", {
 
 ### License
 
-MIT — see [LICENSE](./LICENSE).
+MIT. See [LICENSE](./LICENSE).
